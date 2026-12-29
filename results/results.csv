@@ -1,0 +1,16 @@
+test,load,factory_1OEM,iocopy_1,patched_FIX
+reset,"every write crosses a 256 KB strip boundary, whole disk",reset after 0.5 s,no reset in 300 s,no reset in 100 s
+reset,"every write crosses a 256 KB strip boundary, 64 GB area",reset after 38 s,no reset in 300 s,no reset in 100 s
+reset,"same, writes up to 16 KB","2 resets, first after 0.5 s",no reset in 174 s,no reset in 100 s
+reset,"same, writes up to 128 KB",reset after 8 s,no reset in 100 s,no reset in 100 s
+reset,"captured vSAN writes, queue depth 256",no reset in 100 s,no reset in 100 s,no reset in 100 s
+speed_GBps,aligned write,8.4,4.9,8.2
+speed_GBps,aligned read,10.7,4.6,10.6
+speed_GBps,aligned write up to 16 KB,3.1,2.3,3.1
+speed_GBps,unaligned write inside one strip,0.06,4.3,4.4
+speed_GBps,captured vSAN writes,0.06,4.8,4.8
+speed_GBps,unaligned read,0.06,5.1,4.8
+cpu_core_util_pct,aligned write,4.8,12.5,5.4
+cpu_core_util_pct,aligned read,5.5,14.0,7.3
+cpu_core_util_pct,aligned write up to 16 KB,13.5,21.0,15.7
+verify_sectors,"write and read back, mismatches",not run,not run,75564725 verified / 0 mismatched

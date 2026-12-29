@@ -1,0 +1,191 @@
+# 修复 ESXi 8 上 PERC H755N + NVMe 控制器复位问题的 lsi_mr3 驱动
+
+[English](README.md) | [Русский](README.ru.md) | **简体中文** | [العربية](README.ar.md)
+
+作者：**Andrey Romashkin（Ромашкин Андрей）**，SKUF Technology
+
+在 ESXi 8 上，后端连接 NVMe 硬盘的 Dell PERC H755N 控制器可能会突然进入固件故障状态并自行复位。大约 30 秒内，控制器后面的所有硬盘（包括启动卷）都没有响应。vSAN 在重新同步和重新平衡时很容易触发这个问题。
+
+本仓库包含可以避免该问题的 `lsi_mr3` 修补版驱动、复现问题的脚本，以及修复前后的测试数据。
+
+> [!WARNING]
+> 这是非官方版本，基于 Broadcom `lsi_mr3` 7.739.04.00 驱动制作，没有 VMware 签名，Broadcom、Dell 和 VMware 均不提供支持。请先在空闲主机上测试，风险自负。
+
+## 您遇到的是这个问题吗
+
+`/var/run/log/vmkernel.log` 中有：
+
+```
+lsi_mr3_0000:65:00.0: mfiFaultDetect: Firmware in fault state. Fault code 0x10000 Subcode 0x0
+lsi_mr3_0000:65:00.0: fusionReset: resetting fusion adapter. mandateOCR flag 0x0
+lsi_mr3_0000:65:00.0: fusionReset: Reset successful.
+```
+
+控制器快照（`perccli64 /c0 show snapdump`，文件 `eTTY.txt`）中有：
+
+- **JBOD / Non-RAID 硬盘：**大量 `invalid SGL`，随后在地址 `0x013c3722` 发生异常；
+- **RAID 0，直写（write-through）：**`Assertion failure in fw\raid\nvmePRP.c at line 567: (numBytesFirstEntry % 512) == 0`，随后是 `Forming an IO which is not multiple of block size`。
+
+以上地址和行号对应固件 52.39.0-7044，其他版本会有所不同。
+
+## 问题原因
+
+1. NVMe 硬盘以页列表（PRP）的形式接收 I/O 的内存地址。在这种列表中，只有第一个片段可以从 4 KB 页的中间开始，只有最后一个片段可以在页的中间结束。
+2. vSAN 的一次写入由许多小的内存片段组成，例如偏移 `0x6e6` 处的 616 字节，加上另一页中的 3480 字节。列表中间存在间隙，不符合 PRP 规则。
+3. Linux 已经考虑到这一点。Broadcom 的 `megaraid_sas` 驱动为 NVMe 硬盘设置了 4 KB 边界（[`megasas_set_nvme_device_properties`](https://github.com/torvalds/linux/blob/master/drivers/scsi/megaraid/megaraid_sas_base.c)），内核不会向它发送这样的列表。
+4. ESXi 的 `lsi_mr3` 驱动告诉 VMkernel **没有任何对齐要求**：相关字段为零。VMkernel 因此原样传递这些片段。
+5. 控制器以 `invalid SGL` 拒绝这些请求，然后自行重试。这个过程非常慢：三块硬盘合计 0.06 GB/s，而正常为 8 GB/s。
+6. 如果这样的写入还**跨越了 256 KB 条带边界**，失败的就是固件自己生成的请求，而固件在处理这个失败时崩溃。
+
+两个条件必须同时满足：未对齐的片段列表**并且**跨越条带边界。缺少任何一个，我们的所有测试中都没有发生复位。
+
+还有一点尚不清楚：崩溃还取决于硬盘上的位置，而这个位置会变化。同样的负载可能在半秒内使控制器崩溃，也可能正常运行 30 秒。因此，验证任何修复方法时，都必须同时做一次不带修复的对照测试。
+
+Broadcom 的发布说明中把类似缺陷列为已修复，例如 DCSG00031582：“Multiple VM's power on/shutdown result to Assertion failure in fw\raid\nvmePRP.c at line 570 saying IO which is not multiple of block size”（[发布说明](https://downloadmirror.intel.com/771912/35xx_MR_iMR_FWPKG-51.23.0-4637_Release_notes.txt)）。在 52.39.0-7044 上复位仍然发生。
+
+## 修复原理
+
+驱动在注册 DMA 引擎（`vmk_DMAEngineCreate`）之前填写 DMA 约束。补丁修改了其中两项：
+
+| 字段 | 原厂 | 修补后 |
+|---|---|---|
+| `sgElemSizeMult`，片段长度的倍数 | 0 | 4096 |
+| `sgElemAlignment`，片段地址对齐 | 0 | 4096 |
+
+现在，VMkernel 会在请求到达驱动之前，自行把未对齐的请求复制到完整的 4 KB 页中。已对齐的请求不经复制直接通过。控制器不再收到它无法处理的列表。
+
+模块中共有 30 个字节不同：26 个在函数 `mfi_ScsiInit` 中，4 个在版本标记中（`1OEM` → `4FIX`）。代码没有移动，文件大小不变。所有字节列在 [driver/changes.txt](driver/changes.txt) 中。
+
+## 测试结果
+
+Dell PowerEdge R650，PERC H755N（固件 52.39.0-7044），3 × Solidigm P5520 7.68 TB，JBOD 模式，ESXi 8.0 U3 build 25926933。主机上没有虚拟机，硬盘不属于 vSAN。
+
+**控制器复位**
+
+| 负载（未对齐写入） | 原厂驱动 | 原厂 + `IOForceCopy=1` | 修补后的驱动 |
+|---|---|---|---|
+| 跨条带，整块硬盘 | 🔴 0.5 秒后 | 🟢 300 秒内无 | 🟢 100 秒内无 |
+| 跨条带，64 GB 区域 | 🔴 38 秒后 | 🟢 300 秒内无 | 🟢 100 秒内无 |
+| 跨条带，最大 16 KB | 🔴 0.5 秒后，两次 | 🟢 174 秒内无 | 🟢 100 秒内无 |
+| 跨条带，最大 128 KB | 🔴 8 秒后 | 🟢 100 秒内无 | 🟢 100 秒内无 |
+| 采集自 vSAN 的写入，队列深度 256 | 🟢 100 秒内无 | 🟢 100 秒内无 | 🟢 100 秒内无 |
+
+把 `IOForceCopy` 恢复为 0 之后，原厂驱动在 3 秒后再次使控制器崩溃。修补后的驱动处理了 3600 万次写入，没有发生复位。在单独的测试中写入、读回并比对了 7550 万个扇区，没有任何不一致。
+
+**吞吐量，三块硬盘合计**
+
+| 负载 | 原厂驱动 | 原厂 + `IOForceCopy=1` | 修补后的驱动 |
+|---|---|---|---|
+| 对齐写入 | 8.4 GB/s | 4.9 GB/s | **8.2 GB/s** |
+| 对齐读取 | 10.7 GB/s | 4.6 GB/s | **10.6 GB/s** |
+| 对齐写入，最大 16 KB | 3.1 GB/s | 2.3 GB/s | **3.1 GB/s** |
+| 未对齐写入 | 0.06 GB/s | 4.3–4.8 GB/s | **4.4–4.8 GB/s** |
+| 未对齐读取 | 0.06 GB/s | 5.1 GB/s | **4.8 GB/s** |
+
+对齐写入时的 CPU 核心利用率分别为 4.8 %、12.5 % 和 5.4 %。全部数据见 [results/results.csv](results/results.csv)。
+
+**未测试的内容**
+
+- 在修补后的驱动上运行真实的 vSAN 和虚拟机负载。从控制器崩溃转储中得到的 vSAN 流量里，约 94 % 的请求不是从页边界开始的，因此大部分请求都会被复制。请参考“未对齐”的数据，而不是“对齐”的数据。
+- 修补后的驱动在每种负载下运行超过 100 秒的情况。
+- 其他控制器、固件版本和 ESXi 版本。
+- 测试使用的是 `3FIX` 版本。发布的 `4FIX` 只有一个字节不同，即版本标记中的数字。
+
+## 安装
+
+要求：ESXi 8.0 U3 build 25926933，关闭 Secure Boot（软件包没有签名），主机处于维护模式，需要重启一次。每台主机都要先降低接受级别：
+
+```sh
+esxcli software acceptance set --level=CommunitySupported
+```
+
+有两个软件包，都在 [releases 页面](https://github.com/romashkinandrey/lsi_mr3-perc-nvme-fix/releases/latest)：
+
+| 软件包 | 用途 |
+|---|---|
+| `SKUF-Technology-lsi-mr3_7.739.04.00-4FIX…offline_bundle.zip` | 单台主机，`esxcli` |
+| `SKUF-Technology_Addon_8.0.3_A14-4FIX.zip` | 用映像管理的集群（vSphere Lifecycle Manager） |
+
+### 单台主机
+
+```sh
+esxcli software vib install -d /vmfs/volumes/DATASTORE/SKUF-Technology-lsi-mr3_7.739.04.00-4FIX.800.1.0.20613240-offline_bundle.zip
+reboot
+```
+
+重启后检查：
+
+```sh
+esxcli system module get -m lsi_mr3 | grep Version                 # 7.739.04.00-4FIX
+vsish -e get /storage/scsifw/adapters/vmhba0/dmaConstraints        # Multiplier 4096, Alignment 4096
+```
+
+使用 Dell 原始文件恢复原厂驱动：
+
+```sh
+esxcli software vib install -d /vmfs/volumes/DATASTORE/Dell_Addon_8.0.3_A14.zip -n lsi-mr3
+reboot
+```
+
+如果主机无法启动，请在启动开始时按 Shift+R 返回上一个映像。切勿只删除驱动而不安装另一个：如果启动卷在 PERC 后面，主机将无法启动。
+
+### 集群映像（vLCM）
+
+第二个软件包是 Dell A14 add-on 的副本，其中只替换了 `lsi_mr3`。其他 Dell 软件包保持不变，并保留原有签名。
+
+1. 将 `SKUF-Technology_Addon_8.0.3_A14-4FIX.zip` 导入 Lifecycle Manager 仓库。
+2. 在集群映像中，选择供应商 add-on “SKUF Technology” 代替 Dell 的 add-on，然后执行修复（Remediate）。映像作用于集群中的所有主机。
+3. 要恢复原厂驱动，重新选择 Dell add-on 并执行修复。
+
+为什么要做成完整的 add-on：一个映像只能包含一个供应商 add-on。如果把驱动作为单独组件与 Dell add-on 一起添加，Lifecycle Manager 会一直报告主机不合规。vCenter 8.0 U3 接受该映像为有效。两个 add-on 之间的切换使用 ESXi 自带的映像处理代码验证过，尚未在真实主机上执行修复。
+
+## 复现问题
+
+> [!CAUTION]
+> 这些脚本会**清除硬盘上的数据**并使控制器复位，控制器后面的启动卷也会停止响应。只能在处于维护模式、没有虚拟机的主机上使用，并且硬盘不能属于 vSAN。
+
+把 [test](test) 文件夹复制到主机并运行：
+
+```sh
+ERASE=yes sh run_test.sh 100 eui.AAAA eui.BBBB eui.CCCC       # 五种负载，显示复位情况
+ERASE=yes sh speed_test.sh 20 eui.AAAA eui.BBBB eui.CCCC      # 吞吐量
+```
+
+- `loadgen.py` 通过 `io_submit` 把每个片段作为单独的 `iovec` 发送，因此列表会原样到达驱动。fio 通常每个请求只使用一个连续缓冲区，所以无法复现该问题。
+- `shapes.json` 包含从控制器快照中提取的 2962 次真实 vSAN 写入：只有大小、偏移和扇区号，没有数据。
+- 第一种负载需要 7.68 TB 的硬盘。硬盘较小时，请减小 `run_test.sh` 中的 `--span`。
+
+## 自行构建
+
+构建可以在任何 ESXi 8.0 主机上进行，因为所需的 VMware `esximage` 库已经在主机上。原厂 VIB 取自 `Dell_Addon_8.0.3_A14.zip`（文件夹 `vib20/lsi-mr3`）：
+
+```sh
+python3 build.py BCM_bootbank_lsi-mr3_7.739.04.00-1OEM.800.1.0.20613240.vib ./out
+```
+
+[build.py](build/build.py) 检查原厂模块的校验和，应用补丁，检查结果，然后生成 VIB 和离线包。遇到其他驱动版本时会停止。集群映像用的 add-on 由 Dell 文件和该离线包生成：
+
+```sh
+python3 build_addon.py Dell_Addon_8.0.3_A14.zip out/SKUF-Technology-lsi-mr3_7.739.04.00-4FIX.800.1.0.20613240-offline_bundle.zip ./SKUF-Technology_Addon_8.0.3_A14-4FIX.zip
+```
+
+由于软件包内部保存了构建日期，每次构建的软件包校验和都不同；模块的校验和始终相同。
+
+## 不使用自制驱动的方法
+
+ESXi 有一个效果类似的隐藏调试设置：
+
+```sh
+esxcli system settings advanced set -o /Scsi/IOForceCopy -i 1
+```
+
+它立即生效，无需重启，在我们的测试中也消除了复位。但它会复制主机的**所有**请求，因此对齐的 I/O 会慢 1.3–2.3 倍。
+
+## 链接
+
+- [Intel 发布的 Broadcom MegaRAID 发布说明](https://downloadmirror.intel.com/771912/35xx_MR_iMR_FWPKG-51.23.0-4637_Release_notes.txt)：DCSG00031582、DCSG00037795、SCGCQ02158763
+- [Linux `megaraid_sas`，NVMe 的 4 KB 边界](https://github.com/torvalds/linux/blob/master/drivers/scsi/megaraid/megaraid_sas_base.c)
+- [FreeBSD 缺陷 294280：固件以 `invalidSgl` 拒绝片段列表](https://bugs.freebsd.org/bugzilla/show_bug.cgi?id=294280)
+- [NVM Express Base Specification 2.1](https://nvmexpress.org/wp-content/uploads/NVM-Express-Base-Specification-Revision-2.1-2024.08.05-Ratified.pdf)，PRP 条目和列表
+
+Broadcom、Dell、PERC、VMware、ESXi 和 vSAN 是其各自所有者的商标。SKUF Technology 与这些公司没有关联。

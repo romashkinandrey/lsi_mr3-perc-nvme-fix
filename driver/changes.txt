@@ -1,0 +1,18 @@
+Base module:    lsi_mr3 7.739.04.00-1OEM.800.1.0.20613240 (Dell add-on 8.0.3 A14)
+                sha256 054e54a47f423cfc9c784daf25998554862424bd219f64c635f3d1a5d8cbb0bd, 392304 bytes
+Patched module: lsi_mr3 7.739.04.00-4FIX.800.1.0.20613240
+                sha256 30346f57ce9cef75ba7dea965ba7a5d4ab40b171f854bcf469c93657949dd9d1, 392304 bytes
+
+file offset 0x0b1ce, .text+0xb18e, function mfi_ScsiInit, 29-byte window, 26 bytes differ
+  was  c7 44 24 1c 00 00 00 00   movl $0x0,0x1c(%rsp)      sgElemMaxSize   = 0
+       48 c7 44 24 20 00 00 00 00 movq $0x0,0x20(%rsp)     sgElemSizeMult  = 0, sgElemAlignment = 0
+       c1 e0 09                  shll $0x9,%eax
+       48 c7 44 24 28 00 00 00 00 movq $0x0,0x28(%rsp)     sgElemStraddle  = 0
+  now  89 74 24 1c               movl %esi,0x1c(%rsp)      sgElemMaxSize   = 0 (esi is zero here)
+       c7 44 24 20 00 10 00 00   movl $0x1000,0x20(%rsp)   sgElemSizeMult  = 4096
+       c7 44 24 24 00 10 00 00   movl $0x1000,0x24(%rsp)   sgElemAlignment = 4096
+       c1 e0 09                  shll $0x9,%eax
+       48 89 74 24 28            movq %rsi,0x28(%rsp)      sgElemStraddle  = 0
+       90                        nop
+
+file offset 0x1e3b4, .vmkmodinfo: version tag 1OEM -> 4FIX, 4 bytes
