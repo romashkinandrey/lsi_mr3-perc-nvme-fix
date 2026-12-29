@@ -93,11 +93,19 @@ CPU core utilization for aligned writes: 4.8 %, 12.5 % and 5.4 %. All numbers ar
 
 ## Install
 
-Requirements: ESXi 8.0 U3 build 25926933, Secure Boot off (the package is unsigned), host in maintenance mode, one reboot. Every host needs the lower acceptance level first:
+Requirements: ESXi 8.0 U3 build 25926933, Secure Boot off (the package is unsigned), host in maintenance mode, one reboot.
+
+### Step 1, on every host: allow unsigned packages
 
 ```sh
 esxcli software acceptance set --level=CommunitySupported
 ```
+
+The default level `PartnerSupported` accepts only signed packages, so without this step the patch cannot be installed. The setting works at once, needs no reboot and does not change the running driver.
+
+If you skip it on a cluster managed by an image, vCenter shows the host as **unknown** with the message "There are component relation and content problems with the image." and does not offer to remediate it.
+
+### Step 2: choose the package
 
 There are two packages, both on the [releases page](https://github.com/romashkinandrey/lsi_mr3-perc-nvme-fix/releases/latest):
 
@@ -134,8 +142,9 @@ If the host does not boot, press Shift+R at the start of the boot to return to t
 The second package is a copy of the Dell add-on A14 in which only `lsi_mr3` is replaced. All other Dell packages are unchanged and keep their signatures.
 
 1. Import `SKUF-Technology_Addon_8.0.3_A14-4FIX.zip` into the Lifecycle Manager depot.
-2. In the cluster image choose the vendor add-on "SKUF Technology" instead of the Dell one, then remediate. The image applies to every host of the cluster.
-3. To go back, choose the Dell add-on again and remediate.
+2. Check that step 1 is done on every host of the cluster.
+3. In the cluster image choose the vendor add-on "SKUF Technology" instead of the Dell one, then remediate. The image applies to every host of the cluster.
+4. To go back, choose the Dell add-on again and remediate.
 
 Why a whole add-on: an image has room for only one vendor add-on. If the driver is added next to the Dell add-on as a separate component, Lifecycle Manager keeps reporting the host as non-compliant. vCenter 8.0 U3 accepts this image as valid. One host was remediated this way and is reported as compliant. Going back to the Dell add-on was checked only with the image code of ESXi itself, not on a live host.
 

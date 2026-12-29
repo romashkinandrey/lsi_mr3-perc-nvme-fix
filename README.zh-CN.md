@@ -93,11 +93,19 @@ Dell PowerEdge R650，PERC H755N（固件 52.39.0-7044），3 × Solidigm P5520 
 
 ## 安装
 
-要求：ESXi 8.0 U3 build 25926933，关闭 Secure Boot（软件包没有签名），主机处于维护模式，需要重启一次。每台主机都要先降低接受级别：
+要求：ESXi 8.0 U3 build 25926933，关闭 Secure Boot（软件包没有签名），主机处于维护模式，需要重启一次。
+
+### 第 1 步，在每台主机上：允许未签名的软件包
 
 ```sh
 esxcli software acceptance set --level=CommunitySupported
 ```
+
+默认级别 `PartnerSupported` 只接受已签名的软件包，因此不执行这一步就无法安装补丁。该设置立即生效，无需重启，也不会改变正在运行的驱动。
+
+如果在用映像管理的集群中跳过这一步，vCenter 会把主机显示为 **unknown**，提示 “There are component relation and content problems with the image.”，并且不会提供修复选项。
+
+### 第 2 步：选择软件包
 
 有两个软件包，都在 [releases 页面](https://github.com/romashkinandrey/lsi_mr3-perc-nvme-fix/releases/latest)：
 
@@ -134,8 +142,9 @@ reboot
 第二个软件包是 Dell A14 add-on 的副本，其中只替换了 `lsi_mr3`。其他 Dell 软件包保持不变，并保留原有签名。
 
 1. 将 `SKUF-Technology_Addon_8.0.3_A14-4FIX.zip` 导入 Lifecycle Manager 仓库。
-2. 在集群映像中，选择供应商 add-on “SKUF Technology” 代替 Dell 的 add-on，然后执行修复（Remediate）。映像作用于集群中的所有主机。
-3. 要恢复原厂驱动，重新选择 Dell add-on 并执行修复。
+2. 确认集群中的每台主机都已完成第 1 步。
+3. 在集群映像中，选择供应商 add-on “SKUF Technology” 代替 Dell 的 add-on，然后执行修复（Remediate）。映像作用于集群中的所有主机。
+4. 要恢复原厂驱动，重新选择 Dell add-on 并执行修复。
 
 为什么要做成完整的 add-on：一个映像只能包含一个供应商 add-on。如果把驱动作为单独组件与 Dell add-on 一起添加，Lifecycle Manager 会一直报告主机不合规。vCenter 8.0 U3 接受该映像为有效。我们用这种方式修复了一台主机，它显示为合规。恢复为 Dell add-on 的过程只用 ESXi 自带的映像处理代码验证过，尚未在真实主机上执行。
 
