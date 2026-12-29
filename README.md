@@ -70,7 +70,7 @@ Dell PowerEdge R650, PERC H755N (firmware 52.39.0-7044), 3 × Solidigm P5520 7.6
 | crossing a strip, up to 128 KB | 🔴 after 8 s | 🟢 none in 100 s | 🟢 none in 100 s |
 | captured vSAN writes, depth 256 | 🟢 none in 100 s | 🟢 none in 100 s | 🟢 none in 100 s |
 
-After `IOForceCopy` was set back to 0 the factory driver crashed the controller again, after 3 seconds. The patched driver handled 36 million writes without a reset. In a separate run 75.5 million sectors were written, read back and compared: no mismatches.
+After `IOForceCopy` was set back to 0 the factory driver crashed the controller again, after 3 seconds. The patched driver handled 36 million writes without a reset. In a separate run 75.5 million sectors were written, read back and compared: no mismatches. These numbers are from build `3FIX`. The whole set was then repeated on the published `4FIX` (one byte differs, the digit in the version tag) with the same result: no resets in 36.6 million writes, no mismatches in 75.1 million sectors, 8.2 GB/s aligned write and 10.6 GB/s aligned read.
 
 **Throughput, three drives together**
 
@@ -89,7 +89,7 @@ CPU core utilization for aligned writes: 4.8 %, 12.5 % and 5.4 %. All numbers ar
 - A real vSAN workload with VMs on the patched driver. In vSAN traffic captured from controller-crash dumps about 94 % of requests do not start on a page boundary, so most of them will be copied. Expect the "unaligned" rows, not the "aligned" ones.
 - Runs longer than 100 seconds per load with the patched driver.
 - Other controllers, firmware versions and ESXi builds.
-- The tests ran on build `3FIX`. The published `4FIX` differs by one byte, the digit in the version tag.
+- Going back to the factory driver on a live host.
 
 ## Install
 
@@ -137,7 +137,7 @@ The second package is a copy of the Dell add-on A14 in which only `lsi_mr3` is r
 2. In the cluster image choose the vendor add-on "SKUF Technology" instead of the Dell one, then remediate. The image applies to every host of the cluster.
 3. To go back, choose the Dell add-on again and remediate.
 
-Why a whole add-on: an image has room for only one vendor add-on. If the driver is added next to the Dell add-on as a separate component, Lifecycle Manager keeps reporting the host as non-compliant. vCenter 8.0 U3 accepts this image as valid. The transitions between the two add-ons were checked with the image code of ESXi itself, not by remediating live hosts.
+Why a whole add-on: an image has room for only one vendor add-on. If the driver is added next to the Dell add-on as a separate component, Lifecycle Manager keeps reporting the host as non-compliant. vCenter 8.0 U3 accepts this image as valid. One host was remediated this way and is reported as compliant. Going back to the Dell add-on was checked only with the image code of ESXi itself, not on a live host.
 
 ## Reproduce it
 
