@@ -2,7 +2,8 @@
 
 **English** | [Русский](README.ru.md) | [简体中文](README.zh-CN.md) | [العربية](README.ar.md)
 
-Author: **Andrey Romashkin**, SKUF Technology
+Author: **Andrey Romashkin**, SKUF Technology\
+Contact: [romashk.andrey@gmail.com](mailto:romashk.andrey@gmail.com)
 
 On ESXi 8 a Dell PERC H755N with NVMe drives behind it can suddenly go into a firmware fault and reset itself. For about 30 seconds every disk behind the controller, the boot volume included, stops answering. vSAN triggers it easily during resync and rebalance.
 

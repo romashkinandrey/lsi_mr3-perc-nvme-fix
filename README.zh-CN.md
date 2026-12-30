@@ -2,7 +2,8 @@
 
 [English](README.md) | [Русский](README.ru.md) | **简体中文** | [العربية](README.ar.md)
 
-作者：**Andrey Romashkin（Ромашкин Андрей）**，SKUF Technology
+作者：**Andrey Romashkin（Ромашкин Андрей）**，SKUF Technology\
+联系方式：[romashk.andrey@gmail.com](mailto:romashk.andrey@gmail.com)
 
 在 ESXi 8 上，后端连接 NVMe 硬盘的 Dell PERC H755N 控制器可能会突然进入固件故障状态并自行复位。大约 30 秒内，控制器后面的所有硬盘（包括启动卷）都没有响应。vSAN 在重新同步和重新平衡时很容易触发这个问题。
 
