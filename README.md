@@ -10,7 +10,7 @@ On ESXi 8 a Dell PERC H755N with NVMe drives behind it can suddenly go into a fi
 This repository contains a patched `lsi_mr3` driver that prevents it, scripts that reproduce the problem, and measurements before and after.
 
 > [!TIP]
-> **Tested on a live vSAN cluster:** 133 TB and 2.4 billion requests through five controllers in two days, peaks of 4.7 GB/s, **0 controller resets**. The same cluster had 46 resets in the five days before. [Numbers below](#live-vsan-cluster).
+> **Tested on a live vSAN cluster:** 142 TB and 2.7 billion requests through five controllers in two days, peaks of 4.7 GB/s, **0 controller resets**. The same cluster had 46 resets in the five days before. [Numbers below](#live-vsan-cluster).
 
 > [!WARNING]
 > This is an unofficial build. It is based on the Broadcom `lsi_mr3` 7.739.04.00 driver, has no VMware signature and is not supported by Broadcom, Dell or VMware. Test it on an empty host first. You use it at your own risk.
@@ -97,20 +97,29 @@ CPU core utilization for aligned writes: 4.8 %, 12.5 % and 5.4 %. All numbers ar
 
 ## Live vSAN cluster
 
-Five hosts with one PERC H755N each, vSAN ESA with RAID-1 mirrors, about 40 running VMs and a nightly backup. The patched driver came to the hosts one by one on 29–30 December 2026. After that all data was moved off two hosts to replace their drives, and the cluster was rebalanced twice. Numbers are as of 31 December 2026, 05:50 (GMT+3).
+Five hosts with one PERC H755N each, vSAN ESA with RAID-1 mirrors, about 40 running VMs and a nightly backup. The patched driver came to the hosts one by one on 29–30 December 2026. After that all data was moved off two hosts to replace their drives, and the cluster was rebalanced twice. Numbers are as of 31 December 2026, 09:50 (GMT+3).
 
-| 🟢 0 | 133 TB | 2.4 billion | 4.7 GB/s | 66,000 |
+| 🟢 0 | 142 TB | 2.7 billion | 4.7 GB/s | 66,000 |
 |:-:|:-:|:-:|:-:|:-:|
 | controller resets | through the controllers | I/O requests | peak, whole cluster | peak IOPS |
+
+**Load and resets, 25–31 December**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="results/charts/live-en-dark.svg">
+  <img alt="Chart: load on the five controllers over the week and every controller reset. 46 resets on the factory driver, none after all five hosts were patched." src="results/charts/live-en-light.svg" width="900">
+</picture>
+
+The high parts are nightly backups and vSAN data moves. The load is higher after the patch because the vSAN resync limit was raised along the way, from 100–200 to 400, not because the driver is faster. Every point is a 5-minute average, time is GMT+3.
 
 **Before and after, the same cluster**
 
 |  | Factory driver | Patched driver |
 |---|--:|--:|
 | Period | 25–30 December | 29–31 December |
-| Read from drives | 232.6 TB | 82.3 TB |
-| Written to drives | 101.7 TB | 50.8 TB |
-| I/O requests | 8.7 billion | 2.4 billion |
+| Read from drives | 232.6 TB | 89.1 TB |
+| Written to drives | 101.7 TB | 53.0 TB |
+| I/O requests | 8.7 billion | 2.7 billion |
 | Peak throughput | 2.9 GB/s | **4.7 GB/s** |
 | vSAN checksum errors in data written by this driver | found on 4 of 5 hosts | 0 on 13 drives |
 | **Controller resets** | 🔴 **46** | 🟢 **0** |
@@ -131,29 +140,16 @@ Five hosts with one PERC H755N each, vSAN ESA with RAID-1 mirrors, about 40 runn
 
 The 7 resets on 29–30 December all happened on hosts that still had the factory driver. With the patch on all five hosts 17.5 TB were moved without a single reset.
 
-**Throughput of all controllers, by hour**
-
-```mermaid
-xychart-beta
-    title "GB/s per hour: bars are the average, the line is the 5-minute peak"
-    x-axis ["06", "07", "08", "09", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "00", "01", "02", "03", "04", "05"]
-    y-axis "GB/s" 0 --> 5
-    bar [3.14, 1.66, 0.71, 0.65, 0.67, 0.69, 0.76, 0.8, 0.78, 0.74, 0.74, 0.7, 0.72, 0.72, 0.68, 1.52, 1.83, 1.09, 1.2, 2.2, 1.83, 0.88, 2.81, 2.28]
-    line [3.7, 3.14, 0.97, 0.81, 0.79, 0.89, 0.95, 1.01, 1.03, 0.87, 1.08, 0.84, 0.99, 0.9, 0.87, 1.83, 2.14, 2.89, 2.6, 2.59, 2.61, 1.59, 4.71, 3.59]
-```
-
-From 06:00 on 30 December (GMT+3), when all five hosts had the patch. The first two bars are the end of the 30 December rebalance, 21:00–02:00 is the nightly backup and two hosts being evacuated, the last two bars are the 31 December rebalance.
-
 <details>
 <summary>Per controller</summary>
 
 | Host | Hours with the patch | Read | Written | Requests, million | Resets |
 |:-:|--:|--:|--:|--:|:-:|
-| 1 | 26 | 17.7 TB | 6.4 TB | 460 | 🟢 0 |
-| 2 | 26 | 15.0 TB | 9.2 TB | 447 | 🟢 0 |
-| 3 | 25 | 10.4 TB | 10.9 TB | 415 | 🟢 0 |
-| 4 | 47 | 26.4 TB | 14.8 TB | 712 | 🟢 0 |
-| 5 | 25 | 12.8 TB | 9.5 TB | 406 | 🟢 0 |
+| 1 | 30 | 19.1 TB | 6.9 TB | 505 | 🟢 0 |
+| 2 | 30 | 16.6 TB | 9.8 TB | 506 | 🟢 0 |
+| 3 | 29 | 12.0 TB | 11.4 TB | 466 | 🟢 0 |
+| 4 | 51 | 27.6 TB | 15.4 TB | 756 | 🟢 0 |
+| 5 | 29 | 13.7 TB | 9.6 TB | 420 | 🟢 0 |
 
 </details>
 
@@ -164,7 +160,7 @@ From 06:00 on 30 December (GMT+3), when all five hosts had the patch. The first 
 - Peaks are 5-minute averages, so short bursts were higher. The busiest single controller did 1.4 GB/s. The speed of evacuations was held by the vSAN resync throttle, not by the driver.
 - Resets were counted in `vmkernel.log` and checked against the controllers themselves: a PERC saves a snapshot at every crash (`perccli64 /c0 show snapdump`), and every snapshot on all five is older than the patched driver. Resets provoked by synthetic tests on one host are not counted.
 - Checksum errors: vSAN checks its data in the background and repairs a bad block from the second copy. After the patch was installed it still found and repaired bad blocks in four components. All four had been created while the host still ran the factory driver, three of them 5 to 15 minutes before a controller reset on the same host. The 13 drives that only the patched driver has ever written to have no errors. This is two days of observation, not proof.
-- The raw numbers are in [results/live-cluster.csv](results/live-cluster.csv).
+- The raw numbers are in [results/live-cluster.csv](results/live-cluster.csv), the points of the chart are in [results/live-load-5min.csv](results/live-load-5min.csv).
 
 </details>
 
