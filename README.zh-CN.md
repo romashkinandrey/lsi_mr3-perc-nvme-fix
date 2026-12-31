@@ -32,6 +32,29 @@ lsi_mr3_0000:65:00.0: fusionReset: Reset successful.
 
 以上地址和行号对应固件 52.39.0-7044，其他版本会有所不同。
 
+## 哪些控制器使用此驱动
+
+`lsi_mr3` 不是 Dell 专用驱动，而是 Broadcom 为 MegaRAID 芯片提供的通用驱动，服务器厂商以各自的名称销售这些芯片。下列板卡采用三模芯片（SAS、SATA 和 NVMe），并由此驱动支持：
+
+| 厂商 | 控制器 | 修复是否已测试 |
+|---|---|---|
+| Dell | PERC **H755N**, H755, H750, H355, H350, BOSS-MR1; H745, H740P, H840, H345 | 🟢 仅 H755N |
+| Broadcom | MegaRAID 9580, 9560, 9540; 9480, 9460, 9440 | ⚪ 否 |
+| HPE | MR416i, MR408i, MR216i | ⚪ 否 |
+| Lenovo | ThinkSystem RAID 940, 540; 930, 530 | ⚪ 否 |
+| Supermicro | AOC-S3916L, AOC-S3908L, AOC-S3816L, AOC-S3808L | ⚪ 否 |
+| Cisco | UCSC-RAID-M5 | ⚪ 否 |
+| Intel | RS3P4TF160F, RS3P4MF088F; RSP3TD160F, RSP3DD080F, RSP3WD080E | ⚪ 否 |
+
+**驱动相同并不代表故障相同。** 我们只在 PERC H755N 上见过复位，各厂商的固件也不同。共同点是驱动没有声明对齐要求：在 Linux 中，Broadcom 驱动会为每个报告 NVMe 硬盘的控制器设置 4 KB 边界。其中部分板卡出厂时不支持 NVMe；使用 SAS 或 SATA 硬盘时不存在此问题。
+
+较早的 SAS-3 板卡（PERC H730 和 H330、MegaRAID 9361）使用同一驱动，但不能安装 NVMe 硬盘。MegaRAID 96xx 和 PERC 12（H965i、H765N）采用另一种芯片，不在此驱动的设备列表中。
+
+> [!WARNING]
+> 集群软件包 `SKUF-Technology_Addon_8.0.3_A14-4FIX.zip` **仅适用于 Dell 服务器**。它是 Dell add-on A14 的副本，在其他服务器上会替换该厂商自己的 add-on。如果想在其他硬件上尝试此修复，请在空主机上使用单主机软件包，并将结果告诉我们。
+
+来源：驱动软件包内的设备列表、[PCI ID 数据库](https://github.com/pciutils/pciids)以及 HPE 针对 ESXi 8 的发布说明。
+
 ## 问题原因
 
 1. NVMe 硬盘以页列表（PRP）的形式接收 I/O 的内存地址。在这种列表中，只有第一个片段可以从 4 KB 页的中间开始，只有最后一个片段可以在页的中间结束。
@@ -185,7 +208,7 @@ esxcli software acceptance set --level=CommunitySupported
 | 软件包 | 用途 |
 |---|---|
 | `SKUF-Technology-lsi-mr3_7.739.04.00-4FIX…offline_bundle.zip` | 单台主机，`esxcli` |
-| `SKUF-Technology_Addon_8.0.3_A14-4FIX.zip` | 用映像管理的集群（vSphere Lifecycle Manager） |
+| `SKUF-Technology_Addon_8.0.3_A14-4FIX.zip` | 用映像管理的 **Dell** 服务器集群（vSphere Lifecycle Manager） |
 
 ### 单台主机
 

@@ -32,6 +32,29 @@ The controller snapshot (`perccli64 /c0 show snapdump`, file `eTTY.txt`) contain
 
 The addresses and the line number belong to firmware 52.39.0-7044. Other versions will differ.
 
+## Which controllers use this driver
+
+`lsi_mr3` is not a Dell driver. It is the common Broadcom driver for MegaRAID chips, and server vendors sell these chips under their own names. The cards below have a tri-mode chip (SAS, SATA and NVMe) and are served by this driver:
+
+| Vendor | Controllers | Fix tested |
+|---|---|---|
+| Dell | PERC **H755N**, H755, H750, H355, H350, BOSS-MR1; H745, H740P, H840, H345 | 🟢 H755N only |
+| Broadcom | MegaRAID 9580, 9560, 9540; 9480, 9460, 9440 | ⚪ no |
+| HPE | MR416i, MR408i, MR216i | ⚪ no |
+| Lenovo | ThinkSystem RAID 940, 540; 930, 530 | ⚪ no |
+| Supermicro | AOC-S3916L, AOC-S3908L, AOC-S3816L, AOC-S3808L | ⚪ no |
+| Cisco | UCSC-RAID-M5 | ⚪ no |
+| Intel | RS3P4TF160F, RS3P4MF088F; RSP3TD160F, RSP3DD080F, RSP3WD080E | ⚪ no |
+
+**The same driver does not mean the same fault.** We only saw the resets on the PERC H755N, and firmware differs between vendors. The missing alignment requirement is common to all of them: in Linux the Broadcom driver sets the 4 KB boundary for every controller that reports NVMe drives. Some of these cards are sold without NVMe support, and with SAS or SATA drives this problem does not apply.
+
+Older SAS-3 cards (PERC H730 and H330, MegaRAID 9361) use the same driver but cannot hold NVMe drives. MegaRAID 96xx and PERC 12 (H965i, H765N) have another chip that is not in the device list of this driver.
+
+> [!WARNING]
+> The cluster package `SKUF-Technology_Addon_8.0.3_A14-4FIX.zip` is **for Dell servers only**. It is a copy of the Dell add-on A14, and on another server it would replace the add-on of that vendor. If you want to try the fix on other hardware, use the single-host package on an empty host and tell us the result.
+
+Sources: the device list inside the driver package, the [PCI ID database](https://github.com/pciutils/pciids) and HPE release notes for ESXi 8.
+
 ## What goes wrong
 
 1. An NVMe drive takes the memory addresses of an I/O as a page list (PRP). In such a list only the first fragment may start in the middle of a 4 KB page and only the last one may end there.
@@ -185,7 +208,7 @@ There are two packages, both on the [releases page](https://github.com/romashkin
 | Package | For |
 |---|---|
 | `SKUF-Technology-lsi-mr3_7.739.04.00-4FIX…offline_bundle.zip` | one host, `esxcli` |
-| `SKUF-Technology_Addon_8.0.3_A14-4FIX.zip` | a cluster managed by an image (vSphere Lifecycle Manager) |
+| `SKUF-Technology_Addon_8.0.3_A14-4FIX.zip` | a cluster of **Dell** servers managed by an image (vSphere Lifecycle Manager) |
 
 ### One host
 
