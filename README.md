@@ -39,22 +39,25 @@ The addresses and the line number belong to firmware 52.39.0-7044. Other version
 | Vendor | Controllers (served by lsi_mr3) | NVMe drives | Fix tested |
 |---|---|---|---|
 | Dell | PERC **H755N**; H755 with an NVMe backplane | yes | 🟢 H755N |
-| Dell | PERC H750, H355, H350, H345; H745, H740P, H840; BOSS-MR1 | no (SAS/SATA) | ⚪ |
+| Dell | PERC H750, H355, H350, H345; H745, H740P, H840 | no (SAS/SATA) | ⚪ |
+| Dell | BOSS-MR1 (M.2 boot) | not determined | ⚪ |
 | Broadcom | MegaRAID 9580, 9562, 9561, 9560, 9550, 9540, 9524, 9520; 9480, 9460, 9440 | yes | ⚪ |
 | HPE | MR416i, MR408i, MR216i | yes | ⚪ |
-| Lenovo | ThinkSystem RAID 940; 540-8i (NVMe for boot drives only); M.2 / 7mm kits B540, B545, B550 | yes | ⚪ |
-| Lenovo | ThinkSystem RAID 545, 540-16i, 930, 530 | no (SAS/SATA) | ⚪ |
+| Lenovo | ThinkSystem RAID 940-8i, 940-16i; 540-8i (NVMe for boot drives only); M.2 / 7mm kits B540, B545, B550 | yes | ⚪ |
+| Lenovo | ThinkSystem RAID 940-32i, 940-8e, 545, 540-16i, 930, 530 | no (SAS/SATA) | ⚪ |
 | Supermicro | AOC-S3808L-L8iR, AOC-S3816L-L8iR, AOC-SLG4-2H8M2; AOM-*NI M.2 modules | yes | ⚪ |
 | Supermicro | AOC-S3916L, AOC-S3908L, AOC-S3816L-L16iR (and -H*iR variants) | no (SAS/SATA) | ⚪ |
 | Cisco | UCSC-RAID-M5, 9460-8i | NVMe bypasses the controller on UCS | ⚪ |
 | Intel (EOL) | RS3P4TF160F, RS3P4MF088F; RSP3TD160F, RSP3MD088F, RSP3DD080F, RSP3WD080E | yes | ⚪ |
 
-**The same driver does not mean the same fault.** We only saw the resets on the PERC H755N, and firmware differs between vendors. The missing alignment requirement is common to all of them: in Linux the Broadcom driver sets the 4 KB boundary for every controller that reports NVMe drives. Only cards that actually carry NVMe drives can hit this. Several cards in the list above are sold for SAS/SATA only — most of the Supermicro MegaRAID cards (the S3916L/S3908L and 16-port parts), the Lenovo 545/530/930, and the PERC parts other than the H755N — and with SAS or SATA drives this problem does not apply. On Cisco UCS, NVMe drives are usually wired past the RAID controller, so that path does not reach this driver either.
+**The same driver does not mean the same fault.** I only saw the resets on the PERC H755N, and firmware differs between vendors. The missing alignment requirement is common to all of them: in Linux the Broadcom driver sets the 4 KB boundary for every controller that reports NVMe drives. Only cards that actually carry NVMe drives can hit this. Several cards in the list above are sold for SAS/SATA only — the Supermicro S3916L/S3908L and 16-port cards, the Lenovo 545/530/930, and the PERC parts other than the H755N and the NVMe builds of the H755 — and with SAS or SATA drives this problem does not apply. On Cisco UCS, NVMe drives are usually wired past the RAID controller, so that path does not reach this driver either.
 
 Older SAS-3 cards (PERC H730 and H330, MegaRAID 9361) use the same driver but cannot hold NVMe drives. MegaRAID 96xx and PERC 12 (H965i, H765N) have another chip that is not in the device list of this driver.
 
 > [!WARNING]
-> The cluster package `SKUF-Technology_Addon_8.0.3_A14-4FIX.zip` is **for Dell servers only**. It is a copy of the Dell add-on A14, and on another server it would replace the add-on of that vendor. If you want to try the fix on other hardware, use the single-host package on an empty host and tell us the result.
+> The cluster package `SKUF-Technology_Addon_8.0.3_A14-4FIX.zip` is **for Dell servers only**. It is a copy of the Dell add-on A14, and on another server it would replace the add-on of that vendor. If you want to try the fix on other hardware, use the single-host package on an empty host and tell me the result.
+
+I have since unpacked the current firmware of controllers from Dell, Broadcom, HPE, Lenovo, Supermicro and Intel that use this chip family. The same faulting code is present in every image I checked (firmware 51.16 to 52.39), and none carried a fix. Only the H755N was tested on real hardware; for the others this is a code match, not a reproduced failure.
 
 Sources: the device list inside the driver package, the [PCI ID database](https://github.com/pciutils/pciids), vendor documentation (Supermicro FAQ 45628, Lenovo Press LP1552, Broadcom 94xx Tri-Mode User Guide pub-005851) and HPE release notes for ESXi 8.
 
@@ -67,7 +70,7 @@ Sources: the device list inside the driver package, the [PCI ID database](https:
 5. The controller rejects these requests with `invalid SGL` and retries them itself. This is slow: 0.06 GB/s instead of 8 GB/s for three drives.
 6. If such a write also **crosses a 256 KB strip boundary**, the request that fails is one the firmware built itself, and handling that failure crashes the firmware.
 
-Both conditions are needed: an unaligned fragment list **and** a strip boundary crossing. Remove either one and there was no reset in any of our runs.
+Both conditions are needed: an unaligned fragment list **and** a strip boundary crossing. Remove either one and there was no reset in any of my runs.
 
 One thing is still unknown: the crash also depends on the place on the disk, and that place moves. The same load may crash the controller in half a second or run clean for 30 seconds. That is why a fix has to be checked together with a control run without it.
 
@@ -287,7 +290,7 @@ ESXi has a hidden debug setting with a similar effect:
 esxcli system settings advanced set -o /Scsi/IOForceCopy -i 1
 ```
 
-It works at once, without a reboot, and it stopped the resets in our tests. But it copies **every** request of the host, so aligned I/O becomes 1.3–2.3 times slower.
+It works at once, without a reboot, and it stopped the resets in my tests. But it copies **every** request of the host, so aligned I/O becomes 1.3–2.3 times slower.
 
 ## Links
 
