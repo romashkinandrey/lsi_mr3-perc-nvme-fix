@@ -34,26 +34,29 @@ lsi_mr3_0000:65:00.0: fusionReset: Reset successful.
 
 ## 哪些控制器使用此驱动
 
-`lsi_mr3` 不是 Dell 专用驱动，而是 Broadcom 为 MegaRAID 芯片提供的通用驱动，服务器厂商以各自的名称销售这些芯片。下列板卡采用三模芯片（SAS、SATA 和 NVMe），并由此驱动支持：
+`lsi_mr3` 不是 Dell 专用驱动，而是 Broadcom 为 MegaRAID 芯片提供的通用驱动，服务器厂商以各自的名称销售这些芯片。下列板卡由此驱动支持。**NVMe 硬盘** 列表示该板卡是否支持 NVMe 硬盘：只有这类板卡才会触发此故障，因此仅支持 SAS/SATA 的板卡列于此处仅为完整起见，实际上不受影响。
 
-| 厂商 | 控制器 | 修复是否已测试 |
-|---|---|---|
-| Dell | PERC **H755N**, H755, H750, H355, H350, BOSS-MR1; H745, H740P, H840, H345 | 🟢 仅 H755N |
-| Broadcom | MegaRAID 9580, 9560, 9540; 9480, 9460, 9440 | ⚪ 否 |
-| HPE | MR416i, MR408i, MR216i | ⚪ 否 |
-| Lenovo | ThinkSystem RAID 940, 540; 930, 530 | ⚪ 否 |
-| Supermicro | AOC-S3916L, AOC-S3908L, AOC-S3816L, AOC-S3808L | ⚪ 否 |
-| Cisco | UCSC-RAID-M5 | ⚪ 否 |
-| Intel | RS3P4TF160F, RS3P4MF088F; RSP3TD160F, RSP3DD080F, RSP3WD080E | ⚪ 否 |
+| 厂商 | 控制器（由 lsi_mr3 支持） | NVMe 硬盘 | 修复是否已测试 |
+|---|---|---|---|
+| Dell | PERC **H755N**；带 NVMe 背板的 H755 | 是 | 🟢 H755N |
+| Dell | PERC H750, H355, H350, H345；H745, H740P, H840；BOSS-MR1 | 否（SAS/SATA） | ⚪ |
+| Broadcom | MegaRAID 9580, 9562, 9561, 9560, 9550, 9540, 9524, 9520；9480, 9460, 9440 | 是 | ⚪ |
+| HPE | MR416i, MR408i, MR216i | 是 | ⚪ |
+| Lenovo | ThinkSystem RAID 940；540-8i（仅启动盘 NVMe）；M.2 / 7mm B540, B545, B550 | 是 | ⚪ |
+| Lenovo | ThinkSystem RAID 545, 540-16i, 930, 530 | 否（SAS/SATA） | ⚪ |
+| Supermicro | AOC-S3808L-L8iR, AOC-S3816L-L8iR, AOC-SLG4-2H8M2；AOM-*NI M.2 模块 | 是 | ⚪ |
+| Supermicro | AOC-S3916L, AOC-S3908L, AOC-S3816L-L16iR（及 -H*iR 变体） | 否（SAS/SATA） | ⚪ |
+| Cisco | UCSC-RAID-M5, 9460-8i | 在 UCS 上 NVMe 绕过控制器 | ⚪ |
+| Intel（已停产） | RS3P4TF160F, RS3P4MF088F；RSP3TD160F, RSP3MD088F, RSP3DD080F, RSP3WD080E | 是 | ⚪ |
 
-**驱动相同并不代表故障相同。** 我们只在 PERC H755N 上见过复位，各厂商的固件也不同。共同点是驱动没有声明对齐要求：在 Linux 中，Broadcom 驱动会为每个报告 NVMe 硬盘的控制器设置 4 KB 边界。其中部分板卡出厂时不支持 NVMe；使用 SAS 或 SATA 硬盘时不存在此问题。
+**驱动相同并不代表故障相同。** 我们只在 PERC H755N 上见过复位，各厂商的固件也不同。共同点是驱动没有声明对齐要求：在 Linux 中，Broadcom 驱动会为每个报告 NVMe 硬盘的控制器设置 4 KB 边界。只有实际装有 NVMe 硬盘的板卡才会触发此故障。列表中部分板卡仅支持 SAS/SATA——大多数 Supermicro MegaRAID 板卡（S3916L/S3908L 及 16 口型号）、Lenovo 545/530/930，以及除 H755N 之外的所有 PERC——使用 SAS 或 SATA 硬盘时不存在此问题。在 Cisco UCS 上，NVMe 硬盘通常绕过 RAID 控制器连接，因此该路径也不会经过此驱动。
 
 较早的 SAS-3 板卡（PERC H730 和 H330、MegaRAID 9361）使用同一驱动，但不能安装 NVMe 硬盘。MegaRAID 96xx 和 PERC 12（H965i、H765N）采用另一种芯片，不在此驱动的设备列表中。
 
 > [!WARNING]
 > 集群软件包 `SKUF-Technology_Addon_8.0.3_A14-4FIX.zip` **仅适用于 Dell 服务器**。它是 Dell add-on A14 的副本，在其他服务器上会替换该厂商自己的 add-on。如果想在其他硬件上尝试此修复，请在空主机上使用单主机软件包，并将结果告诉我们。
 
-来源：驱动软件包内的设备列表、[PCI ID 数据库](https://github.com/pciutils/pciids)以及 HPE 针对 ESXi 8 的发布说明。
+来源：驱动软件包内的设备列表、[PCI ID 数据库](https://github.com/pciutils/pciids)、厂商文档（Supermicro FAQ 45628、Lenovo Press LP1552、Broadcom 94xx Tri-Mode User Guide pub-005851）以及 HPE 针对 ESXi 8 的发布说明。
 
 ## 问题原因
 

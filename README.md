@@ -34,26 +34,29 @@ The addresses and the line number belong to firmware 52.39.0-7044. Other version
 
 ## Which controllers use this driver
 
-`lsi_mr3` is not a Dell driver. It is the common Broadcom driver for MegaRAID chips, and server vendors sell these chips under their own names. The cards below have a tri-mode chip (SAS, SATA and NVMe) and are served by this driver:
+`lsi_mr3` is not a Dell driver. It is the common Broadcom driver for MegaRAID chips, and server vendors sell these chips under their own names. The cards below are served by this driver. The **NVMe drives** column says whether the card takes NVMe drives at all: only those can hit this fault, so a card sold for SAS/SATA only is listed here for completeness but is not affected in practice.
 
-| Vendor | Controllers | Fix tested |
-|---|---|---|
-| Dell | PERC **H755N**, H755, H750, H355, H350, BOSS-MR1; H745, H740P, H840, H345 | 🟢 H755N only |
-| Broadcom | MegaRAID 9580, 9560, 9540; 9480, 9460, 9440 | ⚪ no |
-| HPE | MR416i, MR408i, MR216i | ⚪ no |
-| Lenovo | ThinkSystem RAID 940, 540; 930, 530 | ⚪ no |
-| Supermicro | AOC-S3916L, AOC-S3908L, AOC-S3816L, AOC-S3808L | ⚪ no |
-| Cisco | UCSC-RAID-M5 | ⚪ no |
-| Intel | RS3P4TF160F, RS3P4MF088F; RSP3TD160F, RSP3DD080F, RSP3WD080E | ⚪ no |
+| Vendor | Controllers (served by lsi_mr3) | NVMe drives | Fix tested |
+|---|---|---|---|
+| Dell | PERC **H755N**; H755 with an NVMe backplane | yes | 🟢 H755N |
+| Dell | PERC H750, H355, H350, H345; H745, H740P, H840; BOSS-MR1 | no (SAS/SATA) | ⚪ |
+| Broadcom | MegaRAID 9580, 9562, 9561, 9560, 9550, 9540, 9524, 9520; 9480, 9460, 9440 | yes | ⚪ |
+| HPE | MR416i, MR408i, MR216i | yes | ⚪ |
+| Lenovo | ThinkSystem RAID 940; 540-8i (NVMe for boot drives only); M.2 / 7mm kits B540, B545, B550 | yes | ⚪ |
+| Lenovo | ThinkSystem RAID 545, 540-16i, 930, 530 | no (SAS/SATA) | ⚪ |
+| Supermicro | AOC-S3808L-L8iR, AOC-S3816L-L8iR, AOC-SLG4-2H8M2; AOM-*NI M.2 modules | yes | ⚪ |
+| Supermicro | AOC-S3916L, AOC-S3908L, AOC-S3816L-L16iR (and -H*iR variants) | no (SAS/SATA) | ⚪ |
+| Cisco | UCSC-RAID-M5, 9460-8i | NVMe bypasses the controller on UCS | ⚪ |
+| Intel (EOL) | RS3P4TF160F, RS3P4MF088F; RSP3TD160F, RSP3MD088F, RSP3DD080F, RSP3WD080E | yes | ⚪ |
 
-**The same driver does not mean the same fault.** We only saw the resets on the PERC H755N, and firmware differs between vendors. The missing alignment requirement is common to all of them: in Linux the Broadcom driver sets the 4 KB boundary for every controller that reports NVMe drives. Some of these cards are sold without NVMe support, and with SAS or SATA drives this problem does not apply.
+**The same driver does not mean the same fault.** We only saw the resets on the PERC H755N, and firmware differs between vendors. The missing alignment requirement is common to all of them: in Linux the Broadcom driver sets the 4 KB boundary for every controller that reports NVMe drives. Only cards that actually carry NVMe drives can hit this. Several cards in the list above are sold for SAS/SATA only — most of the Supermicro MegaRAID cards (the S3916L/S3908L and 16-port parts), the Lenovo 545/530/930, and the PERC parts other than the H755N — and with SAS or SATA drives this problem does not apply. On Cisco UCS, NVMe drives are usually wired past the RAID controller, so that path does not reach this driver either.
 
 Older SAS-3 cards (PERC H730 and H330, MegaRAID 9361) use the same driver but cannot hold NVMe drives. MegaRAID 96xx and PERC 12 (H965i, H765N) have another chip that is not in the device list of this driver.
 
 > [!WARNING]
 > The cluster package `SKUF-Technology_Addon_8.0.3_A14-4FIX.zip` is **for Dell servers only**. It is a copy of the Dell add-on A14, and on another server it would replace the add-on of that vendor. If you want to try the fix on other hardware, use the single-host package on an empty host and tell us the result.
 
-Sources: the device list inside the driver package, the [PCI ID database](https://github.com/pciutils/pciids) and HPE release notes for ESXi 8.
+Sources: the device list inside the driver package, the [PCI ID database](https://github.com/pciutils/pciids), vendor documentation (Supermicro FAQ 45628, Lenovo Press LP1552, Broadcom 94xx Tri-Mode User Guide pub-005851) and HPE release notes for ESXi 8.
 
 ## What goes wrong
 
