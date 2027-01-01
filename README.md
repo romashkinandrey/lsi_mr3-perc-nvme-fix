@@ -10,7 +10,7 @@ On ESXi 8 a Dell PERC H755N with NVMe drives behind it can suddenly go into a fi
 This repository contains a patched `lsi_mr3` driver that prevents it, scripts that reproduce the problem, and measurements before and after.
 
 > [!TIP]
-> **Tested on a live vSAN cluster:** 142 TB and 2.7 billion requests through five controllers in two days, peaks of 4.7 GB/s, **0 controller resets**. The same cluster had 46 resets in the five days before. [Numbers below](#live-vsan-cluster).
+> **Tested on a live vSAN cluster:** 211 TB and 4.3 billion requests through five controllers in three days, peaks of 4.7 GB/s, **0 controller resets**. The same cluster had 46 resets in the five days before. [Numbers below](#live-vsan-cluster).
 
 > [!WARNING]
 > This is an unofficial build. It is based on the Broadcom `lsi_mr3` 7.739.04.00 driver, has no VMware signature and is not supported by Broadcom, Dell or VMware. Test it on an empty host first. You use it at your own risk.
@@ -120,19 +120,19 @@ CPU core utilization for aligned writes: 4.8 %, 12.5 % and 5.4 %. All numbers ar
 **What was not tested**
 
 - Synthetic loads longer than 100 seconds with the patched driver. For a real workload see [Live vSAN cluster](#live-vsan-cluster).
-- Months of uptime: so far the patched driver has worked for two days.
+- Months of uptime: so far the patched driver has worked for three days.
 - Other controllers, firmware versions and ESXi builds.
 - Going back to the factory driver on a live host.
 
 ## Live vSAN cluster
 
-Five hosts with one PERC H755N each, vSAN ESA with RAID-1 mirrors, about 40 running VMs and a nightly backup. The patched driver came to the hosts one by one on 29–30 December 2026. After that all data was moved off two hosts to replace their drives, and the cluster was rebalanced twice. Numbers are as of 31 December 2026, 09:50 (GMT+3).
+Five hosts with one PERC H755N each, vSAN ESA with RAID-1 mirrors, about 40 running VMs and a nightly backup. The patched driver came to the hosts one by one on 29–30 December 2026. After that all data was moved off two hosts to replace their drives, and the cluster was rebalanced twice. Numbers are as of 1 January 2027, 14:15 (GMT+3).
 
-| 🟢 0 | 142 TB | 2.7 billion | 4.7 GB/s | 66,000 |
+| 🟢 0 | 211 TB | 4.3 billion | 4.7 GB/s | 66,000 |
 |:-:|:-:|:-:|:-:|:-:|
 | controller resets | through the controllers | I/O requests | peak, whole cluster | peak IOPS |
 
-**Load and resets, 25–31 December**
+**Load and resets, 25 December – 1 January**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="results/charts/live-en-dark.svg">
@@ -145,10 +145,10 @@ The high parts are nightly backups and vSAN data moves. The load is higher after
 
 |  | Factory driver | Patched driver |
 |---|--:|--:|
-| Period | 25–30 December | 29–31 December |
-| Read from drives | 232.6 TB | 89.1 TB |
-| Written to drives | 101.7 TB | 53.0 TB |
-| I/O requests | 8.7 billion | 2.7 billion |
+| Period | 25–30 December | 29 December – 1 January |
+| Read from drives | 232.6 TB | 141.9 TB |
+| Written to drives | 101.7 TB | 69.2 TB |
+| I/O requests | 8.7 billion | 4.3 billion |
 | Peak throughput | 2.9 GB/s | **4.7 GB/s** |
 | vSAN checksum errors in data written by this driver | found on 4 of 5 hosts | 0 on 13 drives |
 | **Controller resets** | 🔴 **46** | 🟢 **0** |
@@ -174,11 +174,11 @@ The 7 resets on 29–30 December all happened on hosts that still had the factor
 
 | Host | Hours with the patch | Read | Written | Requests, million | Resets |
 |:-:|--:|--:|--:|--:|:-:|
-| 1 | 30 | 19.1 TB | 6.9 TB | 505 | 🟢 0 |
-| 2 | 30 | 16.6 TB | 9.8 TB | 506 | 🟢 0 |
-| 3 | 29 | 12.0 TB | 11.4 TB | 466 | 🟢 0 |
-| 4 | 51 | 27.6 TB | 15.4 TB | 756 | 🟢 0 |
-| 5 | 29 | 13.7 TB | 9.6 TB | 420 | 🟢 0 |
+| 1 | 58 | 30.3 TB | 10.1 TB | 799 | 🟢 0 |
+| 2 | 59 | 29.8 TB | 13.7 TB | 902 | 🟢 0 |
+| 3 | 58 | 23.5 TB | 14.7 TB | 843 | 🟢 0 |
+| 4 | 79 | 37.0 TB | 19.0 TB | 1012 | 🟢 0 |
+| 5 | 57 | 21.3 TB | 11.8 TB | 746 | 🟢 0 |
 
 </details>
 
@@ -188,7 +188,7 @@ The 7 resets on 29–30 December all happened on hosts that still had the factor
 - Volumes come from the vSAN performance service, one series per physical drive, 5-minute averages. On four hosts the totals since boot match the ESXi kernel counters (`esxcli storage core device stats get`) to within 1 %; on the fifth the counters also include synthetic tests run before the host went back to vSAN. Rebalance volumes are the growth of used space on the hosts that received data.
 - Peaks are 5-minute averages, so short bursts were higher. The busiest single controller did 1.4 GB/s. The speed of evacuations was held by the vSAN resync throttle, not by the driver.
 - Resets were counted in `vmkernel.log` and checked against the controllers themselves: a PERC saves a snapshot at every crash (`perccli64 /c0 show snapdump`), and every snapshot on all five is older than the patched driver. Resets provoked by synthetic tests on one host are not counted.
-- Checksum errors: vSAN checks its data in the background and repairs a bad block from the second copy. After the patch was installed it still found and repaired bad blocks in four components. All four had been created while the host still ran the factory driver, three of them 5 to 15 minutes before a controller reset on the same host. The 13 drives that only the patched driver has ever written to have no errors. This is two days of observation, not proof.
+- Checksum errors: vSAN checks its data in the background and repairs a bad block from the second copy. After the patch was installed it still found and repaired bad blocks in four components. All four had been created while the host still ran the factory driver, three of them 5 to 15 minutes before a controller reset on the same host. The 13 drives that only the patched driver has ever written to have no errors. This is three days of observation, not proof.
 - The raw numbers are in [results/live-cluster.csv](results/live-cluster.csv), the points of the chart are in [results/live-load-5min.csv](results/live-load-5min.csv).
 
 </details>
